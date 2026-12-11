@@ -1,8 +1,8 @@
 {
   "name": "dsh-dev-modes",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "type": "module",
-  "description": "Three DeepSeek Harness Agent presets in one bundle — per-session isolation and quiet-run switches, session trash, and game/software delivery, engine, gameplay-architecture and gameplay-systems skills.",
+  "description": "Three DeepSeek Harness Agent presets in one bundle — per-session isolation, quiet-run switches and session trash; software-delivery is global, while the game skills (delivery, four engines, gameplay architecture and systems, run visibility) load only in the game preset.",
   "author": "qingfengshangnanzhi",
   "license": "MIT",
   "exports": {
