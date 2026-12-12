@@ -1,12 +1,12 @@
-# DSH 桌面通知：托盘气泡 + 分档提示音
+# DSH 桌面通知：托盘气泡 + 分档合成提示音
 #
 # 用法（由插件调用，一般不用手跑）：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File notify-toast.ps1 -Title "标题" -Text "内容" -Kind done
 #
-# -Kind 决定图标和声音：
-#   done      回复完成   -> 柔和提示音
-#   attention 需要你操作 -> 消息提示音
-#   error     出错       -> 错误提示音
+# -Kind 决定图标和声音（三档用不同音高/节奏，自己合成，不依赖系统提示音）：
+#   done      回复完成   -> 上行三音（大三和弦上行）：轻、收尾感
+#   attention 需要你操作 -> 高音双响 ×2：急促「滴滴·滴滴」
+#   error     出错       -> 低音下行长音：明显不对劲
 #
 # DSH 窗口在前台时不打扰：输出 SUPPRESSED 并直接退出（-Force 可强制弹）。
 # -DryRun 只检查判定结果、不弹不响，用于自检。
@@ -23,25 +23,82 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$soundMap = @{
-  # 三档刻意拉开：轻快上行 → 消息叮咚 → 低沉错误
-  'done'      = @('chimes.wav', 'Windows Notify System Generic.wav')
-  'attention' = @('Windows Notify Messaging.wav', 'Windows Message Nudge.wav')
-  'error'     = @('Windows Critical Stop.wav', 'Windows Error.wav')
+# 三档音型：freq=频率(Hz) ms=时长 gap=该音之后的静音 wave=sine|square
+$patterns = @{
+  'done'      = @(
+    @{ freq = 523; ms = 130; gap = 40;  wave = 'sine' },   # C5
+    @{ freq = 659; ms = 130; gap = 40;  wave = 'sine' },   # E5
+    @{ freq = 784; ms = 190; gap = 60;  wave = 'sine' }    # G5
+  )
+  'attention' = @(
+    @{ freq = 1046; ms = 90; gap = 90;  wave = 'sine' },   # C6
+    @{ freq = 1046; ms = 90; gap = 220; wave = 'sine' },   # C6
+    @{ freq = 1046; ms = 90; gap = 90;  wave = 'sine' },   # C6
+    @{ freq = 1046; ms = 90; gap = 200; wave = 'sine' }    # C6
+  )
+  'error'     = @(
+    @{ freq = 392; ms = 240; gap = 60;  wave = 'square' }, # G4
+    @{ freq = 262; ms = 420; gap = 80;  wave = 'square' }  # C4
+  )
 }
 
-$iconMap = @{
-  'done'      = 'Information'
-  'attention' = 'Warning'
-  'error'     = 'Error'
-}
+$iconMap = @{ 'done' = 'Information'; 'attention' = 'Warning'; 'error' = 'Error' }
 
-function Resolve-Sound([string]$kind) {
-  foreach ($name in $soundMap[$kind]) {
-    $full = Join-Path $env:WINDIR ('Media\' + $name)
-    if (Test-Path -LiteralPath $full) { return $full }
+function New-ToneWav([string]$kind, [string]$path) {
+  $rate = 22050
+  $samples = New-Object System.Collections.Generic.List[float]
+  $segments = $patterns[$kind]
+
+  foreach ($seg in $segments) {
+    $count = [int]([math]::Round($rate * $seg.ms / 1000.0))
+    $gapCount = [int]([math]::Round($rate * $seg.gap / 1000.0))
+    $attack = [math]::Max(1, [int]($count * 0.08))
+    $release = [math]::Max(1, [int]($count * 0.25))
+    for ($i = 0; $i -lt $count; $i++) {
+      $t = $i / [double]$rate
+      $phase = 2.0 * [math]::PI * $seg.freq * $t
+      if ($seg.wave -eq 'square') {
+        $value = if ([math]::Sin($phase) -ge 0) { 0.42 } else { -0.42 }
+      } else {
+        $value = 0.55 * [math]::Sin($phase)
+      }
+      # 淡入淡出，避免爆音
+      $env = 1.0
+      if ($i -lt $attack) { $env = $i / [double]$attack }
+      elseif ($i -gt ($count - $release)) { $env = ($count - $i) / [double]$release }
+      $samples.Add([float]($value * $env))
+    }
+    for ($i = 0; $i -lt $gapCount; $i++) { $samples.Add([float]0.0) }
   }
-  return $null
+
+  $byteRate = $rate * 2
+  $dataBytes = $samples.Count * 2
+  $stream = New-Object System.IO.MemoryStream
+  $writer = New-Object System.IO.BinaryWriter($stream)
+  $writer.Write([char[]]'RIFF')
+  $writer.Write([int](36 + $dataBytes))
+  $writer.Write([char[]]'WAVE')
+  $writer.Write([char[]]'fmt ')
+  $writer.Write([int]16)
+  $writer.Write([int16]1)
+  $writer.Write([int16]1)
+  $writer.Write([int]$rate)
+  $writer.Write([int]$byteRate)
+  $writer.Write([int16]2)
+  $writer.Write([int16]16)
+  $writer.Write([char[]]'data')
+  $writer.Write([int]$dataBytes)
+  foreach ($sample in $samples) {
+    $scaled = [int]([math]::Round($sample * 32767))
+    if ($scaled -gt 32767) { $scaled = 32767 }
+    if ($scaled -lt -32768) { $scaled = -32768 }
+    $writer.Write([int16]$scaled)
+  }
+  $writer.Flush()
+  [System.IO.File]::WriteAllBytes($path, $stream.ToArray())
+  $writer.Dispose()
+  $stream.Dispose()
+  return [math]::Round($samples.Count / [double]$rate, 2)
 }
 
 # --- 前台窗口判定 ---------------------------------------------------------
@@ -65,17 +122,20 @@ try {
 }
 
 $dshInFront = $foregroundName -match 'DeepSeek|deepseek'
-$sound = Resolve-Sound $Kind
+$wavPath = Join-Path $env:TEMP ('dsh-notify-' + $Kind + '.wav')
+$seconds = 0
 
 if ($DryRun) {
+  try { $seconds = New-ToneWav $Kind $wavPath } catch { $seconds = -1 }
   [pscustomobject]@{
-    kind          = $Kind
-    foreground    = $foregroundName
-    dshInFront    = $dshInFront
-    sound         = $sound
-    soundExists   = [bool]$sound
-    silent        = [bool]$Silent
-    icon          = $iconMap[$Kind]
+    kind        = $Kind
+    foreground  = $foregroundName
+    dshInFront  = $dshInFront
+    wav         = $wavPath
+    seconds     = $seconds
+    bytes       = if (Test-Path -LiteralPath $wavPath) { (Get-Item -LiteralPath $wavPath).Length } else { 0 }
+    silent      = [bool]$Silent
+    icon        = $iconMap[$Kind]
   } | ConvertTo-Json -Compress
   exit 0
 }
@@ -105,15 +165,16 @@ try {
   $notify.ShowBalloonTip(8000)
 
   if (-not $Silent) {
-    if ($sound) {
-      $player = New-Object System.Media.SoundPlayer $sound
-      $player.Play()
-    } else {
+    try {
+      $seconds = New-ToneWav $Kind $wavPath
+      $player = New-Object System.Media.SoundPlayer $wavPath
+      $player.PlaySync()
+    } catch {
       [System.Media.SystemSounds]::Asterisk.Play()
     }
   }
 
-  Start-Sleep -Milliseconds 6000
+  Start-Sleep -Milliseconds 4000
 } finally {
   $notify.Visible = $false
   $notify.Dispose()
