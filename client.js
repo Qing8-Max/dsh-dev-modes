@@ -158,9 +158,33 @@ window.__ModuleLoader__.load({
      *
      * MCP 服务器的工具 schema 每一轮请求都要带，跟是否调用无关：
      * Godot 43 个工具约 3.3 万 token，Blender 9 个约 4 千。
-     * 这里按会话隐藏工具声明（不影响进程、不需要重启），默认游戏开发显示、其它预设隐藏，
-     * 每个服务器一个按钮，点一下循环：自动 → 强制显示 → 强制隐藏 → 自动。
+     * 这里按会话隐藏工具声明（不影响进程、不需要重启），默认游戏开发显示、其它预设隐藏。
+     *
+     * 按钮只显示「图标 + 开/关」：左键在显示/隐藏之间切换（手动覆盖），
+     * 右键回到跟随预设的自动模式。手动覆盖时文字变琥珀色，自动时跟随前景色。
      */
+    const GATE_ICONS = {
+      // 机器人头（Godot 吉祥物轮廓）
+      godot: React.createElement(
+        'svg',
+        { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        React.createElement('line', { x1: 12, y1: 2.6, x2: 12, y2: 5.6 }),
+        React.createElement('circle', { cx: 12, cy: 2, r: 1 }),
+        React.createElement('rect', { x: 4, y: 5.6, width: 16, height: 13.4, rx: 5 }),
+        React.createElement('rect', { x: 7.6, y: 9.6, width: 3, height: 3, rx: 1, fill: 'currentColor', stroke: 'none' }),
+        React.createElement('rect', { x: 13.4, y: 9.6, width: 3, height: 3, rx: 1, fill: 'currentColor', stroke: 'none' }),
+        React.createElement('line', { x1: 9, y1: 15.6, x2: 15, y2: 15.6, opacity: 0.65 }),
+      ),
+      // 立方体 + 轨道环（三维建模）
+      blender: React.createElement(
+        'svg',
+        { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        React.createElement('path', { d: 'M12 3.6 20 8v8l-8 4.4L4 16V8z' }),
+        React.createElement('path', { d: 'M12 3.6V12l8 4M12 12 4 16', opacity: 0.7 }),
+        React.createElement('circle', { cx: 12, cy: 12, r: 9.6, opacity: 0.25 }),
+      ),
+    };
+
     function McpGateSwitches(props) {
       const sessionId = props && props.sessionId;
       const [state, setState] = React.useState(null);
@@ -220,35 +244,44 @@ window.__ModuleLoader__.load({
         servers.map((server) => {
           const mode = server.mode || 'auto';
           const enabled = Boolean(server.enabled);
-          const cycle = mode === 'auto' ? 'on' : mode === 'on' ? 'off' : 'auto';
           const isBusy = busy === server.id;
-          const text =
-            mode === 'auto'
-              ? server.label + '·自动（' + (enabled ? '显示' : '隐藏') + '）'
-              : server.label + (mode === 'on' ? '·强制显示' : '·强制隐藏');
+          const text = enabled ? '开' : '关';
           const title =
             server.label +
             ' 占用 ' +
             (server.hint || '不少 token') +
             '。隐藏只影响本会话，不重启任何东西。当前预设：' +
             (preset || '未知') +
-            '\n点击切换：' +
-            (cycle === 'on' ? '强制显示' : cycle === 'off' ? '强制隐藏' : '回到自动');
+            '\n左键：' +
+            (enabled ? '隐藏' : '显示') +
+            '（手动）' +
+            '\n右键：回到跟随预设的自动模式';
           return h(
             'button',
             {
               key: server.id,
               type: 'button',
-              onClick: () => send(server, cycle),
+              onClick: () => send(server, enabled ? 'off' : 'on'),
+              onContextMenu: (event) => {
+                if (event && typeof event.preventDefault === 'function') event.preventDefault();
+                send(server, 'auto');
+              },
               disabled: isBusy || !ready,
               title,
               style: Object.assign({}, baseBtn, {
                 opacity: isBusy || !ready ? 0.55 : 1,
                 borderColor: enabled ? 'rgba(240,170,60,0.55)' : 'rgba(128,128,128,0.35)',
+                color: mode === 'auto' ? 'inherit' : 'rgba(240,170,60,0.95)',
+                padding: '0 7px',
+                gap: 5,
               }),
             },
-            h('span', { style: { fontSize: 14 } }, enabled ? '🧰' : '🧰'),
-            h('span', { style: { fontSize: 12, opacity: 0.85 } }, text),
+            h(
+              'span',
+              { style: { display: 'inline-flex', alignItems: 'center', opacity: enabled ? 1 : 0.4 } },
+              GATE_ICONS[server.id] || '🧰',
+            ),
+            h('span', { style: { fontSize: 12, opacity: 0.9 } }, text),
           );
         }),
         note ? h('span', { style: { fontSize: 12, opacity: 0.75, whiteSpace: 'nowrap' } }, note) : null,
