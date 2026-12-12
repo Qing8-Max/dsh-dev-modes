@@ -1,6 +1,6 @@
 {
   "name": "dsh-dev-modes",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "type": "module",
   "description": "Three DeepSeek Harness Agent presets in one bundle — per-session isolation, quiet-run switches and session trash; software-delivery is global, while the game skills (delivery, four engines, gameplay architecture and systems, run visibility) load only in the game preset.",
   "author": "qingfengshangnanzhi",
@@ -11,6 +11,7 @@
     "./session-lock": "./session-lock/index.js",
     "./quiet-run": "./quiet-run/index.js",
     "./session-delete": "./session-delete/index.js",
+    "./godot-mcp": "./godot-mcp/index.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
@@ -21,6 +22,7 @@
     "helpers",
     "quiet-run",
     "session-delete",
+    "godot-mcp",
     "cordis.patch.yml",
     "skills",
     "locale/*.json",

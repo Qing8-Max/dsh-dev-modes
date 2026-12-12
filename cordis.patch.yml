@@ -373,7 +373,7 @@
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
 
-# 本包自带的宿主级插件：注册技能、会话隔离开关、静默运行开关。
+# 本包自带的宿主级插件：注册技能、会话隔离开关、静默运行开关、Godot MCP 开关。
 # 放在预设声明之外，所以对全部模式生效（含内置预设）。
 - insert:
     - id: dev-modes-skills
@@ -384,3 +384,5 @@
       name: 'dsh-dev-modes/quiet-run'
     - id: dev-modes-session-delete
       name: 'dsh-dev-modes/session-delete'
+    - id: dev-modes-godot-mcp
+      name: 'dsh-dev-modes/godot-mcp'
