@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { admit } from '../helpers/admission.js';
 
 /**
  * 每个会话独立的「会话隔离」开关（并入 dsh-dev-modes）。
@@ -217,31 +218,21 @@ export function apply(ctx) {
 
       /**
        * 宿主认证：这两个路由会读出/改写某个会话的隔离状态，必须和 DSH 自己的 API 用同一道闸。
-       * `connection.requestRejection` 同时做 Host/Origin 检查与浏览器登录校验：
-       * 没有登录凭据、或来自别的站点，都拿不到 401/403 以外的结果。
-       * 拿不到这道闸（没有 connection 服务）时按失败关闭处理，不做"看来源地址"之类的猜测。
+       * 0.2 用 `connection.requestRejection`；0.3 改用路由上的 `auth: 'required'`，
+       * 判定细节在 helpers/admission.js。
        * @returns true 表示已经拒绝并写完响应，调用方直接 return。
        */
       const rejectedByHost = (req, res) => {
-        let rejection;
-        try {
-          const connection = c.get('connection');
-          if (typeof connection?.requestRejection !== 'function') throw new Error('admission unavailable');
-          rejection = connection.requestRejection(req);
-        } catch {
-          sendJson(res, 503, { error: 'host admission unavailable' });
-          return true;
-        }
-        if (rejection !== undefined) {
-          sendJson(res, rejection === 401 ? 401 : 403, { error: 'unauthenticated' });
-          return true;
-        }
-        return false;
+        const denied = admit(c, req);
+        if (!denied) return false;
+        sendJson(res, denied.status, { error: denied.error });
+        return true;
       };
 
       const state = c.webServer.register({
         kind: 'exact',
         path: '/dsh-session-lock/state',
+        auth: 'required',
         handler: async (req, res) => {
           if (rejectedByHost(req, res)) return;
           const url = new URL(req.url || '/', 'http://127.0.0.1');
@@ -264,6 +255,7 @@ export function apply(ctx) {
       const toggle = c.webServer.register({
         kind: 'exact',
         path: '/dsh-session-lock/set',
+        auth: 'required',
         handler: async (req, res) => {
           if (rejectedByHost(req, res)) return;
           if (req.method !== 'POST') {
