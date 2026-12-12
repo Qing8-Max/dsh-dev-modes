@@ -288,6 +288,116 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /**
+     * 桌面通知开关。
+     *
+     * 图标 + 开/关：左键开关，右键发一条测试通知（三档声音轮着来，方便对比）。
+     * DSH 窗口在前台时不会打扰（由 helpers/notify-toast.ps1 判定）。
+     */
+    function NotifySwitch() {
+      const [state, setState] = React.useState(null);
+      const [busy, setBusy] = React.useState(false);
+      const [note, setNote] = React.useState('');
+
+      const refresh = React.useCallback(async () => {
+        try {
+          setState(await getJson('/dsh-notify/state'));
+        } catch (e) {
+          setState(null);
+        }
+      }, []);
+
+      React.useEffect(() => {
+        refresh();
+        const id = setInterval(refresh, 10000);
+        return () => clearInterval(id);
+      }, [refresh]);
+
+      const ready = Boolean(state && state.ready);
+      const enabled = Boolean(state && state.enabled);
+
+      const toggle = async () => {
+        if (busy || !ready) return;
+        setBusy(true);
+        setNote('');
+        try {
+          const r = await postJson('/dsh-notify/set', { enabled: !enabled });
+          setState(r);
+          setNote(!r.enabled ? '通知已关' : '通知已开');
+          setTimeout(() => setNote(''), 3000);
+        } catch (e) {
+          setNote('切换失败：' + ((e && e.message) || String(e)));
+          setTimeout(() => setNote(''), 6000);
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const test = async () => {
+        if (busy || !ready) return;
+        setBusy(true);
+        try {
+          const r = await postJson('/dsh-notify/test', {});
+          setNote(r && r.suppressed ? 'DSH 在前台，已跳过' : '已发测试通知：' + ((r && r.kind) || ''));
+          setTimeout(() => setNote(''), 4000);
+        } catch (e) {
+          setNote('测试失败：' + ((e && e.message) || String(e)));
+          setTimeout(() => setNote(''), 6000);
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      return h(
+        'div',
+        { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+        h(
+          'button',
+          {
+            type: 'button',
+            onClick: toggle,
+            onContextMenu: (event) => {
+              if (event && typeof event.preventDefault === 'function') event.preventDefault();
+              test();
+            },
+            disabled: busy || !ready,
+            title:
+              '桌面通知：回复完成、需要你选择/审批、出错时提醒（三档声音不同）。' +
+              '\nDSH 窗口在前台时不打扰。' +
+              '\n左键：' +
+              (enabled ? '关掉通知' : '打开通知') +
+              '\n右键：发一条测试通知（三档声音轮换）',
+            style: Object.assign({}, baseBtn, {
+              opacity: busy || !ready ? 0.55 : 1,
+              borderColor: enabled ? 'rgba(240,170,60,0.55)' : 'rgba(128,128,128,0.35)',
+              color: enabled ? 'inherit' : 'rgba(160,160,160,0.9)',
+              padding: '0 7px',
+              gap: 5,
+            }),
+          },
+          h(
+            'svg',
+            {
+              width: 15,
+              height: 15,
+              viewBox: '0 0 24 24',
+              fill: 'none',
+              stroke: 'currentColor',
+              strokeWidth: 1.9,
+              strokeLinecap: 'round',
+              strokeLinejoin: 'round',
+              style: { opacity: enabled ? 1 : 0.4 },
+            },
+            React.createElement('path', { d: 'M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6' }),
+            React.createElement('path', { d: 'M10.5 19a2 2 0 0 0 3 0' }),
+            enabled ? null : React.createElement('line', { x1: 4, y1: 20, x2: 20, y2: 4 }),
+          ),
+          h('span', { style: { fontSize: 12, opacity: 0.9 } }, enabled ? '开' : '关'),
+        ),
+        note ? h('span', { style: { fontSize: 12, opacity: 0.75, whiteSpace: 'nowrap' } }, note) : null,
+      );
+    }
+
     /** 删除会话：移到隔离目录（可恢复），不做物理删除。 */
     async function deleteSession(sessionId) {
       const ok = window.confirm(
@@ -326,6 +436,13 @@ window.__ModuleLoader__.load({
           ctx.slots.register(
             { name: 'conversation.composer.dock', id: 'dsh-dev-modes-mcp', order: 6 },
             McpGateSwitches,
+          ),
+        );
+
+        ctx.slots.inject('conversation.composer.dock', () =>
+          ctx.slots.register(
+            { name: 'conversation.composer.dock', id: 'dsh-dev-modes-notify', order: 7 },
+            NotifySwitch,
           ),
         );
 

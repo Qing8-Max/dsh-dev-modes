@@ -386,3 +386,5 @@
       name: 'dsh-dev-modes/session-delete'
     - id: dev-modes-mcp-gate
       name: 'dsh-dev-modes/mcp-gate'
+    - id: dev-modes-notify
+      name: 'dsh-dev-modes/notify'
