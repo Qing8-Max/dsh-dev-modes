@@ -154,22 +154,23 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Godot MCP 开关。
+     * MCP 工具开关（Godot / Blender）。
      *
-     * `@local/godot-mcp` 一开就固定吃掉约 3.3 万 token（43 个工具的 schema 每轮都要带），
-     * 所以默认按会话预设自动开合：游戏开发开，其它模式关。手动可以强制开/关，
-     * 再点一下回到「自动」。
+     * MCP 服务器的工具 schema 每一轮请求都要带，跟是否调用无关：
+     * Godot 43 个工具约 3.3 万 token，Blender 9 个约 4 千。
+     * 这里按会话隐藏工具声明（不影响进程、不需要重启），默认游戏开发显示、其它预设隐藏，
+     * 每个服务器一个按钮，点一下循环：自动 → 强制显示 → 强制隐藏 → 自动。
      */
-    function GodotMcpSwitch(props) {
+    function McpGateSwitches(props) {
       const sessionId = props && props.sessionId;
       const [state, setState] = React.useState(null);
-      const [busy, setBusy] = React.useState(false);
+      const [busy, setBusy] = React.useState('');
       const [note, setNote] = React.useState('');
 
       const refresh = React.useCallback(async () => {
         try {
           const q = sessionId ? '?sessionId=' + encodeURIComponent(sessionId) : '';
-          setState(await getJson('/dsh-godot-mcp/state' + q));
+          setState(await getJson('/dsh-mcp-gate/state' + q));
         } catch (e) {
           setState(null);
         }
@@ -182,84 +183,74 @@ window.__ModuleLoader__.load({
       }, [refresh]);
 
       const ready = Boolean(state && state.ready);
-      const mode = (state && state.mode) || 'auto';
-      const enabled = Boolean(state && state.enabled);
       const preset = state && state.preset;
+      const servers = (state && state.servers) || [];
 
-      const send = async (next) => {
+      const send = async (server, next) => {
         if (busy) return;
-        setBusy(true);
+        setBusy(server.id);
         setNote('');
         try {
-          const r = await postJson('/dsh-godot-mcp/set', { sessionId, mode: next });
+          const r = await postJson('/dsh-mcp-gate/set', { sessionId, server: server.id, mode: next });
           setState(r);
-          const label =
-            r.application === 'applied'
-              ? (r.desired ? '已开启' : '已关闭') + '（约省 3.3 万 token/轮）'
-              : r.application === 'unchanged'
-                ? '状态未变'
-                : '切换结果：' + (r.application || '未知');
-          setNote(r.ok === false ? '切换失败：' + (r.error || r.application) : label);
-          setTimeout(() => setNote(''), 5000);
+          const mine = (r.servers || []).find((item) => item.id === server.id);
+          const shown = mine ? mine.desired : false;
+          setNote(server.label + '：' + (shown ? '本会话显示' : '本会话隐藏'));
+          setTimeout(() => setNote(''), 4000);
           setTimeout(refresh, 800);
         } catch (e) {
           setNote('切换失败：' + ((e && e.message) || String(e)));
           setTimeout(() => setNote(''), 6000);
         } finally {
-          setBusy(false);
+          setBusy('');
         }
       };
 
-      // 点击在 自动 → 强制开 → 强制关 → 自动 之间循环。
-      const cycle = mode === 'auto' ? 'on' : mode === 'on' ? 'off' : 'auto';
-      const icon = !ready ? '⏳' : enabled ? '🧰' : '🧰';
-      const label = !ready
-        ? 'Godot 工具未就绪'
-        : mode === 'auto'
-          ? enabled
-            ? 'Godot 工具·自动（显示）'
-            : 'Godot 工具·自动（隐藏）'
-          : mode === 'on'
-            ? 'Godot 工具·强制显示'
-            : 'Godot 工具·强制隐藏';
-      const title = !ready
-        ? '插件管理器还没就绪，稍后再试'
-        : 'Godot MCP 注册 43 个工具，约占 3.3 万 token/轮。隐藏只影响本会话，不重启任何东西。当前会话预设：' +
-          (preset || '未知') +
-          '\n自动：游戏开发显示、其它模式隐藏。点击切换：' +
-          (cycle === 'on' ? '强制显示' : cycle === 'off' ? '强制隐藏' : '回到自动');
+      if (!servers.length) {
+        return h(
+          'div',
+          { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+          h('span', { style: { fontSize: 12, opacity: 0.7 } }, 'MCP 工具开关未就绪'),
+        );
+      }
 
       return h(
         'div',
-        { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
-        h(
-          'button',
-          {
-            type: 'button',
-            onClick: () => send(cycle),
-            disabled: busy || !ready,
-            title,
-            style: Object.assign({}, baseBtn, {
-              opacity: busy || !ready ? 0.55 : 1,
-              borderColor: enabled ? 'rgba(240,170,60,0.55)' : 'rgba(128,128,128,0.35)',
-            }),
-          },
-          h('span', { style: { fontSize: 14 } }, icon),
-          h('span', { style: { fontSize: 12, opacity: 0.85 } }, label),
-        ),
-        mode !== 'auto'
-          ? h(
-              'button',
-              {
-                type: 'button',
-                onClick: () => send('auto'),
-                disabled: busy,
-                title: '回到跟随预设的自动开关',
-                style: Object.assign({}, baseBtn, { height: 24, padding: '0 6px', fontSize: 12 }),
-              },
-              '自动',
-            )
-          : null,
+        { style: { display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+        servers.map((server) => {
+          const mode = server.mode || 'auto';
+          const enabled = Boolean(server.enabled);
+          const cycle = mode === 'auto' ? 'on' : mode === 'on' ? 'off' : 'auto';
+          const isBusy = busy === server.id;
+          const text =
+            mode === 'auto'
+              ? server.label + '·自动（' + (enabled ? '显示' : '隐藏') + '）'
+              : server.label + (mode === 'on' ? '·强制显示' : '·强制隐藏');
+          const title =
+            server.label +
+            ' 占用 ' +
+            (server.hint || '不少 token') +
+            '。隐藏只影响本会话，不重启任何东西。当前预设：' +
+            (preset || '未知') +
+            '\n点击切换：' +
+            (cycle === 'on' ? '强制显示' : cycle === 'off' ? '强制隐藏' : '回到自动');
+          return h(
+            'button',
+            {
+              key: server.id,
+              type: 'button',
+              onClick: () => send(server, cycle),
+              disabled: isBusy || !ready,
+              title,
+              style: Object.assign({}, baseBtn, {
+                opacity: isBusy || !ready ? 0.55 : 1,
+                borderColor: enabled ? 'rgba(240,170,60,0.55)' : 'rgba(128,128,128,0.35)',
+              }),
+            },
+            h('span', { style: { fontSize: 14 } }, enabled ? '🧰' : '🧰'),
+            h('span', { style: { fontSize: 12, opacity: 0.85 } }, text),
+          );
+        }),
         note ? h('span', { style: { fontSize: 12, opacity: 0.75, whiteSpace: 'nowrap' } }, note) : null,
       );
     }
@@ -300,8 +291,8 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('conversation.composer.dock', () =>
           ctx.slots.register(
-            { name: 'conversation.composer.dock', id: 'dsh-dev-modes-godot', order: 6 },
-            GodotMcpSwitch,
+            { name: 'conversation.composer.dock', id: 'dsh-dev-modes-mcp', order: 6 },
+            McpGateSwitches,
           ),
         );
 

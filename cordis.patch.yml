@@ -384,5 +384,5 @@
       name: 'dsh-dev-modes/quiet-run'
     - id: dev-modes-session-delete
       name: 'dsh-dev-modes/session-delete'
-    - id: dev-modes-godot-mcp
-      name: 'dsh-dev-modes/godot-mcp'
+    - id: dev-modes-mcp-gate
+      name: 'dsh-dev-modes/mcp-gate'
