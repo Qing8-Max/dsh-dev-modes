@@ -45,6 +45,7 @@ const KIND_SOUND = {
   question: 'attention',
   approval: 'attention',
   error: 'error',
+  all: 'all',
 };
 
 let config = { enabled: true, silent: false };
@@ -332,16 +333,15 @@ export function apply(ctx) {
             kind = TEST_ORDER[testCursor % TEST_ORDER.length];
             testCursor += 1;
           }
-          const index = TEST_ORDER.indexOf(kind) + 1;
           const result = await fireToast(
-            'DeepSeek Harness · 第 ' + index + '/3 档：' + (KIND_LABEL[kind] || kind),
+            'DeepSeek Harness · 试听三档',
             config.silent
               ? '静音模式：只弹通知，不出声'
-              : '这档声音对应「' + (KIND_LABEL[kind] || kind) + '」；再点一次（右键）换下一档',
-            kind,
+              : '依次播放：回复完成 → 等待你操作 → 执行失败',
+            'all',
             true,
           );
-          sendJson(res, 200, Object.assign(snapshot(), result, { kind, index, total: TEST_ORDER.length }));
+          sendJson(res, 200, Object.assign(snapshot(), result, { kind: 'all', total: TEST_ORDER.length }));
         },
       });
 

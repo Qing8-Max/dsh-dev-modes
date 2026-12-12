@@ -1,4 +1,4 @@
-# DSH 桌面通知：托盘气泡 + 分档合成提示音
+﻿# DSH 桌面通知：托盘气泡 + 分档合成提示音
 #
 # 用法（由插件调用，一般不用手跑）：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File notify-toast.ps1 -Title "标题" -Text "内容" -Kind done
@@ -14,7 +14,7 @@
 param(
   [string]$Title = 'DeepSeek Harness',
   [string]$Text = '',
-  [ValidateSet('done', 'attention', 'error')]
+  [ValidateSet('done', 'attention', 'error', 'all')]
   [string]$Kind = 'done',
   [switch]$Silent,
   [switch]$Force,
@@ -36,9 +36,10 @@ $patterns = @{
     @{ freq = 1046; ms = 90; gap = 90;  wave = 'sine' },   # C6
     @{ freq = 1046; ms = 90; gap = 200; wave = 'sine' }    # C6
   )
+  # 出错音：柔和的下行两音（正弦 + 慢衰减），不用方波，避免刺耳
   'error'     = @(
-    @{ freq = 392; ms = 240; gap = 60;  wave = 'square' }, # G4
-    @{ freq = 262; ms = 420; gap = 80;  wave = 'square' }  # C4
+    @{ freq = 349; ms = 220; gap = 70;  wave = 'sine' },   # F4
+    @{ freq = 233; ms = 460; gap = 90;  wave = 'sine' }    # Bb3
   )
 }
 
@@ -58,9 +59,12 @@ function New-ToneWav([string]$kind, [string]$path) {
       $t = $i / [double]$rate
       $phase = 2.0 * [math]::PI * $seg.freq * $t
       if ($seg.wave -eq 'square') {
-        $value = if ([math]::Sin($phase) -ge 0) { 0.42 } else { -0.42 }
+        $value = if ([math]::Sin($phase) -ge 0) { 0.30 } else { -0.30 }
       } else {
-        $value = 0.55 * [math]::Sin($phase)
+        # 出错档压一点音量，其它档保持清晰
+        $amp = 0.55
+        if ($kind -eq 'error') { $amp = 0.38 }
+        $value = $amp * [math]::Sin($phase)
       }
       # 淡入淡出，避免爆音
       $env = 1.0
@@ -126,6 +130,24 @@ $wavPath = Join-Path $env:TEMP ('dsh-notify-' + $Kind + '.wav')
 $seconds = 0
 
 if ($DryRun) {
+  if ($Kind -eq 'all') {
+    $report = foreach ($one in @('done', 'attention', 'error')) {
+      $onePath = Join-Path $env:TEMP ('dsh-notify-' + $one + '.wav')
+      $secs = try { New-ToneWav $one $onePath } catch { -1 }
+      [pscustomobject]@{
+        kind    = $one
+        seconds = $secs
+        bytes   = if (Test-Path -LiteralPath $onePath) { (Get-Item -LiteralPath $onePath).Length } else { 0 }
+      }
+    }
+    [pscustomobject]@{
+      kind       = 'all'
+      foreground = $foregroundName
+      dshInFront = $dshInFront
+      tiers      = @($report)
+    } | ConvertTo-Json -Compress -Depth 4
+    exit 0
+  }
   try { $seconds = New-ToneWav $Kind $wavPath } catch { $seconds = -1 }
   [pscustomobject]@{
     kind        = $Kind
@@ -166,9 +188,20 @@ try {
 
   if (-not $Silent) {
     try {
-      $seconds = New-ToneWav $Kind $wavPath
-      $player = New-Object System.Media.SoundPlayer $wavPath
-      $player.PlaySync()
+      if ($Kind -eq 'all') {
+        # 一次试听三档，便于直接比较
+        foreach ($one in @('done', 'attention', 'error')) {
+          $onePath = Join-Path $env:TEMP ('dsh-notify-' + $one + '.wav')
+          [void](New-ToneWav $one $onePath)
+          $player = New-Object System.Media.SoundPlayer $onePath
+          $player.PlaySync()
+          Start-Sleep -Milliseconds 450
+        }
+      } else {
+        $seconds = New-ToneWav $Kind $wavPath
+        $player = New-Object System.Media.SoundPlayer $wavPath
+        $player.PlaySync()
+      }
     } catch {
       [System.Media.SystemSounds]::Asterisk.Play()
     }
