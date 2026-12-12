@@ -96,11 +96,25 @@ function shortId(value) {
   return text.length > 8 ? text.slice(-8) : text;
 }
 
+function sessionOf(ctx, sessionId) {
+  try {
+    const sessions = ctx.get('sessions');
+    return sessions && typeof sessions.get === 'function' ? sessions.get(sessionId) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 子代理 / 侧会话的回合不算「你该回来了」，不提醒。 */
+function isBackgroundSession(session) {
+  const origin = session && session.header && session.header.origin;
+  return origin === 'subagent' || origin === 'side';
+}
+
 /** 会话标题：拿得到就带上，拿不到只放短 id。 */
 function sessionLabel(ctx, sessionId) {
   try {
-    const sessions = ctx.get('sessions');
-    const session = sessions && typeof sessions.get === 'function' ? sessions.get(sessionId) : undefined;
+    const session = sessionOf(ctx, sessionId);
     if (!session) return '会话 ' + shortId(sessionId);
     const titles = ctx.get('sessionTitle');
     const snapshot = titles && typeof titles.get === 'function' ? titles.get(session) : undefined;
@@ -150,6 +164,10 @@ async function notify(ctx, sessionId, kind, detail) {
   if (!config.enabled) {
     diag.skipped += 1;
     return { ok: false, skipped: 'disabled' };
+  }
+  if (sessionId && isBackgroundSession(sessionOf(ctx, sessionId))) {
+    diag.skipped += 1;
+    return { ok: false, skipped: 'background-session' };
   }
   const key = String(sessionId || '') + '|' + kind;
   const now = Date.now();
