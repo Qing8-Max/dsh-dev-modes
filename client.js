@@ -338,7 +338,11 @@ window.__ModuleLoader__.load({
         setBusy(true);
         try {
           const r = await postJson('/dsh-notify/test', {});
-          setNote(r && r.suppressed ? 'DSH 在前台，已跳过' : '已发测试通知：' + ((r && r.kind) || ''));
+          setNote(
+            r && r.suppressed
+              ? 'DSH 在前台，已跳过'
+              : '第 ' + ((r && r.index) || '?') + '/3 档：' + ((r && r.kind) || ''),
+          );
           setTimeout(() => setNote(''), 4000);
         } catch (e) {
           setNote('测试失败：' + ((e && e.message) || String(e)));

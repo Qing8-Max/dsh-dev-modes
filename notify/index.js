@@ -332,15 +332,16 @@ export function apply(ctx) {
             kind = TEST_ORDER[testCursor % TEST_ORDER.length];
             testCursor += 1;
           }
+          const index = TEST_ORDER.indexOf(kind) + 1;
           const result = await fireToast(
-            'DeepSeek Harness · 通知测试（' + (KIND_LABEL[kind] || kind) + '）',
+            'DeepSeek Harness · 第 ' + index + '/3 档：' + (KIND_LABEL[kind] || kind),
             config.silent
               ? '静音模式：只弹通知，不出声'
-              : '这档是「' + (KIND_LABEL[kind] || kind) + '」的声音，再点一次换下一档',
+              : '这档声音对应「' + (KIND_LABEL[kind] || kind) + '」；再点一次（右键）换下一档',
             kind,
             true,
           );
-          sendJson(res, 200, Object.assign(snapshot(), result, { kind }));
+          sendJson(res, 200, Object.assign(snapshot(), result, { kind, index, total: TEST_ORDER.length }));
         },
       });
 

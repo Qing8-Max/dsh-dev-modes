@@ -24,8 +24,9 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $soundMap = @{
-  'done'      = @('Windows Notify System Generic.wav', 'notify.wav')
-  'attention' = @('Windows Notify Messaging.wav', 'Windows Notify.wav')
+  # 三档刻意拉开：轻快上行 → 消息叮咚 → 低沉错误
+  'done'      = @('chimes.wav', 'Windows Notify System Generic.wav')
+  'attention' = @('Windows Notify Messaging.wav', 'Windows Message Nudge.wav')
   'error'     = @('Windows Critical Stop.wav', 'Windows Error.wav')
 }
 
