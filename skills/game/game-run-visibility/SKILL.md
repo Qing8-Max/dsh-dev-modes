@@ -13,7 +13,8 @@ whenToUse: 需要启动带 GUI 的引擎、编辑器或浏览器预览来真实�
 - **优先无窗口**：能 headless 验证的（编译、逻辑测试、资源导入、数据校验）一律 headless，不要为了"顺便看看"开窗口。
 - 必须开 GUI 时，启动后**立刻**移出可视区，别只说不动：
   - 通用（Windows，任何引擎/编辑器/浏览器）：
-    `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<包内 helpers/window-quiet.ps1>" -Action hide -ProcessId <PID>`
+    `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<window-quiet.ps1 的绝对路径>" -Action hide -ProcessId <PID>`
+    （该脚本由 `dsh-native-shot` 提供；系统提示「静默运行」段落里会给出可直接使用的绝对路径）
   - 按标题片段移：`-Action hide -Title "Godot"`；列出当前可见窗口：`-Action list`
   - Godot 内部（无闪烁，首选）：在 MCP 工具里 `eval "DisplayServer.window_set_position(Vector2i(20000, 20000))"`
 - 不要全屏、不要置顶、不要抢焦点；不要用 `alt+tab` 之类的手段把窗口藏起来。
@@ -29,5 +30,5 @@ whenToUse: 需要启动带 GUI 的引擎、编辑器或浏览器预览来真实�
 ## 通用
 
 - 启动面向前台的进程前，确认它不是"用户已经开着的实例"：Godot/Unity/UE 的 MCP 会话可能接管已有实例，接管时**不要杀进程**。
-- 关于 `helpers/` 的路径：以当前安装包根目录为基准，用 `process`/`import.meta.url` 推导，不要写死某台机器的绝对路径。
+- 关于 `window-quiet.ps1` 的路径：以 `dsh-native-shot` 安装包根目录为基准，用 `process`/`import.meta.url` 推导，不要写死某台机器的绝对路径。
 - 移窗失败要能被验证：移完读一次窗口列表确认它不在可视区，别假设命令成功。

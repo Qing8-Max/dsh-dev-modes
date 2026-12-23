@@ -139,263 +139,661 @@ window.__ModuleLoader__.load({
           titleOn: '当前会话已锁定：不会读取其它会话的内容。点击允许。',
           titleOff: '当前会话已允许：可以读取其它会话。点击锁定。',
         }),
-        h(SwitchButton, {
-          apiPath: '/dsh-quiet-run',
-          sessionId,
-          swKey: 'quiet',
-          iconOn: '🔇',
-          iconOff: '🔊',
-          labelOn: '静默运行',
-          labelOff: '可见运行',
-          titleOn: '静默运行：启动游戏或编辑器时会挪到屏幕外，不挡你、不抢焦点。点击改为可见。',
-          titleOff: '可见运行：允许窗口出现在前台。点击改回静默。',
-        }),
       );
     }
 
-    /**
-     * MCP 工具开关（Godot / Blender）。
+    /* ---------------------------------------------------------------------
+     * 1.16.0 Engine environment doctor
      *
-     * MCP 服务器的工具 schema 每一轮请求都要带，跟是否调用无关：
-     * Godot 43 个工具约 3.3 万 token，Blender 9 个约 4 千。
-     * 这里按会话隐藏工具声明（不影响进程、不需要重启），默认游戏开发显示、其它预设隐藏。
-     *
-     * 按钮只显示「图标 + 开/关」：左键在显示/隐藏之间切换（手动覆盖），
-     * 右键回到跟随预设的自动模式。手动覆盖时文字变琥珀色，自动时跟随前景色。
-     */
-    const GATE_ICONS = {
-      // 机器人头（Godot 吉祥物轮廓）
-      godot: React.createElement(
-        'svg',
-        { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round' },
-        React.createElement('line', { x1: 12, y1: 2.6, x2: 12, y2: 5.6 }),
-        React.createElement('circle', { cx: 12, cy: 2, r: 1 }),
-        React.createElement('rect', { x: 4, y: 5.6, width: 16, height: 13.4, rx: 5 }),
-        React.createElement('rect', { x: 7.6, y: 9.6, width: 3, height: 3, rx: 1, fill: 'currentColor', stroke: 'none' }),
-        React.createElement('rect', { x: 13.4, y: 9.6, width: 3, height: 3, rx: 1, fill: 'currentColor', stroke: 'none' }),
-        React.createElement('line', { x1: 9, y1: 15.6, x2: 15, y2: 15.6, opacity: 0.65 }),
-      ),
-      // 立方体 + 轨道环（三维建模）
-      blender: React.createElement(
-        'svg',
-        { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round' },
-        React.createElement('path', { d: 'M12 3.6 20 8v8l-8 4.4L4 16V8z' }),
-        React.createElement('path', { d: 'M12 3.6V12l8 4M12 12 4 16', opacity: 0.7 }),
-        React.createElement('circle', { cx: 12, cy: 12, r: 9.6, opacity: 0.25 }),
-      ),
+     * A separate, session-scoped `conversation.input.dock` occupant. It does
+     * not replace or wrap the composer-dock controls above. It only appears in
+     * game presets (`agentPreset` projection): a tiny neutral text entry when
+     * idle, a quiet one-line warning above the composer when a relevant tool
+     * is missing, and four status cards only after the user expands it.
+     * Nothing here installs, downloads, edits configs, or blocks sending.
+     * ------------------------------------------------------------------- */
+    const ENV_API = '/dsh-dev-modes/env-status';
+    const ENV_SLOT_ID = 'dsh-dev-modes-env-doctor';
+    const ENV_DISMISS_PREFIX = 'dsh-dev-modes.env-dismissed:';
+    const ENV_GAME_PRESET = /^game(?:-|$)/;
+    const ENV_ROLE_RELEVANCE = {
+      'game-programmer': ['godot'],
+      'game-artist': ['blender'],
+      'game-tech-artist': ['godot', 'blender'],
+      'game-ue-programmer': ['unreal'],
+      'game-unity-programmer': ['unity'],
+    };
+    const envMemoryDismissed = new Set();
+
+    const ENV_TEXT = {
+      zh: {
+        entry: '引擎环境',
+        entryTitle: '查看引擎环境检测（Godot / Blender / Unreal / Unity）',
+        checkingTitle: '正在检测引擎环境…',
+        warnPrefix: '引擎工具未就绪：',
+        errorPrefix: '环境检测失败：',
+        view: '查看',
+        retry: '重试',
+        proceed: '仅用文件/CLI 继续',
+        proceedTitle: '本次会话不再提示；仍可随时从“引擎环境”重新打开',
+        title: '引擎环境',
+        subtitle: '只做检测和手动指引，不会自动安装、下载或修改引擎、项目、配置。',
+        recheck: '重新检测',
+        checking: '检测中…',
+        refreshing: '正在重新检测…',
+        collapse: '收起',
+        stale: '上次检测失败，以下为上一次结果：',
+        panelError: '暂时无法读取环境状态。可继续仅用文件/CLI；确认插件已启用后再重试。',
+        noData: '还没有检测结果。',
+        proceedLong: '仅用文件/CLI 继续（本次会话不再提示）',
+        dismissed: '本次会话已隐藏提示，可继续仅用文件/CLI。',
+        autoInstall: '自动安装：暂不支持（仅手动指引）',
+        securityNote: '仅显示工具就绪状态，不代表安全或权限保证；仍以 DSH 与你的授权为准。',
+        status_available: '已就绪',
+        status_disconnected: '未就绪',
+        status_not_installed: '未安装',
+        status_unknown: '状态未知',
+        dep_godot: 'Godot MCP',
+        dep_blender: 'Blender MCP',
+        dep_unreal: 'Unreal MCP',
+        dep_unity: 'Unity',
+        fact_engineFound: '已找到引擎',
+        fact_engineMissing: '未找到引擎',
+        fact_toolsOn: 'MCP 工具已注册',
+        fact_toolsOff: '未发现 MCP 工具',
+        fact_toolsUnknown: '暂无法读取工具列表',
+        fact_bridgeInstalled: '桥接插件已安装',
+        fact_bridgeMissing: '桥接插件未安装',
+        fact_bridgeReachable: '桥接端口可连接',
+        fact_bridgeUnreachable: '桥接端口不可达',
+        fact_bridgeUnknown: '桥接端口状态未知',
+        fact_endpointOn: 'MCP 端点已响应',
+        fact_endpointOff: 'MCP 端点未响应',
+        fact_experimental: 'UE 5.9 原生 MCP · Experimental',
+        fact_unityOffline: 'MCP 未接入 · 暂不支持自动安装',
+        issue_godot_not_installed: 'Godot 未安装',
+        issue_godot_mcp_missing: 'Godot MCP 未安装/未启用',
+        issue_godot_disconnected: 'Godot MCP 未连接',
+        issue_godot_connecting: 'Godot MCP 正在连接',
+        issue_godot_unknown: 'Godot 状态未知',
+        issue_blender_not_installed: 'Blender 未安装',
+        issue_blender_bridge_missing: 'Blender MCP 桥接未安装',
+        issue_blender_disconnected: 'Blender MCP 未连接',
+        issue_blender_not_registered: 'Blender MCP 桥接未注册',
+        issue_blender_unknown: 'Blender 状态未知',
+        issue_unreal_timeout: 'Unreal MCP 探测超时',
+        issue_unreal_disconnected: 'Unreal MCP 未连接',
+        issue_unreal_unknown: 'Unreal MCP 状态未知',
+        issue_unity_not_installed: 'Unity 未安装（暂无自动安装）',
+        issue_unity_mcp_missing: 'Unity MCP 未接入',
+        issue_unity_disconnected: 'Unity MCP 未就绪',
+        issue_unity_unknown: 'Unity 状态未知',
+        issue_generic: '工具未就绪',
+        manual_godot_missing: '手动指引：安装 Godot 4.5+，并在 DSH 插件中启用已安装的 Godot MCP（@local/godot-mcp）；确认 GODOT_PATH 指向 Godot 可执行文件，然后重新检测。',
+        manual_godot_unknown: '手动确认 Godot MCP 已启用且 Godot 可执行文件可用，再重新检测。',
+        manual_blender_editor: '手动指引：打开 Blender（≥5.1），在 MCP Add-on 面板点 Start/开启监听（默认 127.0.0.1:9876），然后重新检测。',
+        manual_blender_bridge: '手动指引：在 DSH 插件中安装并启用 dsh-blender-mcp-bridge，确认 Blender 已安装 MCP Add-on；启动监听后重新检测。',
+        manual_blender_install: '手动指引：安装 Blender（≥5.1）及 MCP Add-on，再在 DSH 插件中启用 dsh-blender-mcp-bridge；本插件不执行安装。',
+        manual_blender_unknown: '手动确认 Blender 已打开且 MCP Add-on 正在监听，再重新检测。',
+        manual_unreal_missing: '手动指引：打开 UE 5.9 工程；在 Edit > Plugins 确认 Unreal MCP 与 All Toolsets 已启用；在 Edit > Editor Preferences > Agentic Workflows > Model Context Protocol 确认 Auto Start Server 与默认 127.0.0.1:8000/mcp，然后重新检测。若 DSH 先启动，可能需要重启 DSH。',
+        manual_unreal_unknown: '手动确认 127.0.0.1:8000/mcp 是 UE 5.9 的 Unreal MCP（Experimental）且端口/路径未被修改，再重新检测。',
+        manual_unity_install: '暂不支持自动安装 Unity 或 Unity MCP。可先仅用文件/CLI 继续；如需编辑器工具，请自行安装 Unity 与兼容 MCP 并确认权限范围，再重新检测。',
+        manual_unity_offline: '检测到 Unity，但未发现可用 MCP；暂不支持自动接入。可先仅用文件/CLI 继续，或手动启用兼容 MCP 后重新检测。',
+        manual_ready: '已就绪，无需操作；若之后不可用，请重新检测或重启 DSH。',
+      },
+      en: {
+        entry: 'Engine setup',
+        entryTitle: 'View engine environment status (Godot / Blender / Unreal / Unity)',
+        checkingTitle: 'Checking engine environment…',
+        warnPrefix: 'Engine tools not ready: ',
+        errorPrefix: 'Environment check failed: ',
+        view: 'View',
+        retry: 'Retry',
+        proceed: 'Continue with files/CLI only',
+        proceedTitle: 'Hide for this session; reopen anytime from Engine setup',
+        title: 'Engine environment',
+        subtitle: 'Detection and manual guidance only. Nothing is installed, downloaded, or changed.',
+        recheck: 'Check again',
+        checking: 'Checking…',
+        refreshing: 'Checking again…',
+        collapse: 'Collapse',
+        stale: 'The last check failed; showing the previous result: ',
+        panelError: 'Environment status is unavailable. You can continue with files/CLI only; confirm the plugin is enabled and retry.',
+        noData: 'No status result yet.',
+        proceedLong: 'Continue with files/CLI only (hide for this session)',
+        dismissed: 'Notices are hidden for this session; files/CLI-only work is still available.',
+        autoInstall: 'Auto-install: not available (manual guidance only)',
+        securityNote: 'Readiness only, not a security or permission guarantee; DSH and your approvals still govern tool access.',
+        status_available: 'Ready',
+        status_disconnected: 'Not ready',
+        status_not_installed: 'Not installed',
+        status_unknown: 'Unknown',
+        dep_godot: 'Godot MCP',
+        dep_blender: 'Blender MCP',
+        dep_unreal: 'Unreal MCP',
+        dep_unity: 'Unity',
+        fact_engineFound: 'Engine found',
+        fact_engineMissing: 'Engine not found',
+        fact_toolsOn: 'MCP tools registered',
+        fact_toolsOff: 'No MCP tools found',
+        fact_toolsUnknown: 'Tool list unavailable',
+        fact_bridgeInstalled: 'Bridge plugin installed',
+        fact_bridgeMissing: 'Bridge plugin not installed',
+        fact_bridgeReachable: 'Bridge port reachable',
+        fact_bridgeUnreachable: 'Bridge port unreachable',
+        fact_bridgeUnknown: 'Bridge port status unknown',
+        fact_endpointOn: 'MCP endpoint responded',
+        fact_endpointOff: 'MCP endpoint did not respond',
+        fact_experimental: 'UE 5.9 native MCP · Experimental',
+        fact_unityOffline: 'No MCP connected · auto-install unsupported',
+        issue_godot_not_installed: 'Godot is not installed',
+        issue_godot_mcp_missing: 'Godot MCP is not installed or enabled',
+        issue_godot_disconnected: 'Godot MCP is not connected',
+        issue_godot_connecting: 'Godot MCP is connecting',
+        issue_godot_unknown: 'Godot status is unknown',
+        issue_blender_not_installed: 'Blender is not installed',
+        issue_blender_bridge_missing: 'Blender MCP bridge is not installed',
+        issue_blender_disconnected: 'Blender MCP is not connected',
+        issue_blender_not_registered: 'Blender MCP bridge is not registered',
+        issue_blender_unknown: 'Blender status is unknown',
+        issue_unreal_timeout: 'Unreal MCP probe timed out',
+        issue_unreal_disconnected: 'Unreal MCP is not connected',
+        issue_unreal_unknown: 'Unreal MCP status is unknown',
+        issue_unity_not_installed: 'Unity is not installed (no auto-install)',
+        issue_unity_mcp_missing: 'Unity MCP is not connected',
+        issue_unity_disconnected: 'Unity MCP is not ready',
+        issue_unity_unknown: 'Unity status is unknown',
+        issue_generic: 'Tool is not ready',
+        manual_godot_missing: 'Manual steps: install Godot 4.5+, enable the already-installed Godot MCP (@local/godot-mcp) in DSH plugins, confirm GODOT_PATH points to the Godot executable, then check again.',
+        manual_godot_unknown: 'Verify the Godot MCP plugin is enabled and its executable is reachable, then check again.',
+        manual_blender_editor: 'Manual steps: open Blender (>=5.1), click Start in the MCP add-on panel to listen (default 127.0.0.1:9876), then check again.',
+        manual_blender_bridge: 'Manual steps: install and enable dsh-blender-mcp-bridge in DSH plugins, confirm the Blender MCP add-on is installed, start its listener, then check again.',
+        manual_blender_install: 'Manual steps: install Blender (>=5.1) and its MCP add-on, then enable dsh-blender-mcp-bridge in DSH plugins. This plugin does not install or download anything.',
+        manual_blender_unknown: 'Verify Blender is open and its MCP add-on is listening, then check again.',
+        manual_unreal_missing: 'Manual steps: open the UE 5.9 project; confirm Unreal MCP and All Toolsets are enabled under Edit > Plugins; under Edit > Editor Preferences > Agentic Workflows > Model Context Protocol confirm Auto Start Server and the default 127.0.0.1:8000/mcp endpoint; then check again. If DSH started first, restarting DSH may be required.',
+        manual_unreal_unknown: 'Confirm 127.0.0.1:8000/mcp is the UE 5.9 Unreal MCP endpoint (Experimental) with its default port/path, then check again.',
+        manual_unity_install: 'Auto-installing Unity or wiring Unity MCP is not supported. Continue with files/CLI only, or install Unity and a compatible MCP yourself, verify its permission scope, then check again.',
+        manual_unity_offline: 'Unity was detected, but no usable MCP was found; automatic wiring is not supported. Continue with files/CLI only, or enable a compatible MCP manually and check again.',
+        manual_ready: 'Ready; nothing to do. If it stops working, check again or restart DSH.',
+      },
     };
 
-    function McpGateSwitches(props) {
-      const sessionId = props && props.sessionId;
-      const [state, setState] = React.useState(null);
-      const [busy, setBusy] = React.useState('');
-      const [note, setNote] = React.useState('');
-
-      const refresh = React.useCallback(async () => {
-        try {
-          const q = sessionId ? '?sessionId=' + encodeURIComponent(sessionId) : '';
-          setState(await getJson('/dsh-mcp-gate/state' + q));
-        } catch (e) {
-          setState(null);
+    function chooseEnvLang() {
+      let locale = '';
+      try {
+        if (typeof navigator !== 'undefined' && navigator) {
+          const list = navigator.languages;
+          locale = String((Array.isArray(list) && list.length ? list[0] : navigator.language) || '');
         }
-      }, [sessionId]);
+        if (!locale && typeof document !== 'undefined' && document && document.documentElement) {
+          locale = String(document.documentElement.lang || '');
+        }
+      } catch (e) {
+        locale = '';
+      }
+      if (/^zh(?:-|_|$)/i.test(locale)) return 'zh';
+      if (/^en(?:-|_|$)/i.test(locale)) return 'en';
+      return locale ? 'en' : 'zh';
+    }
+
+    function envText(lang) {
+      return ENV_TEXT[lang === 'en' ? 'en' : 'zh'];
+    }
+
+    function envDismissKey(sessionId) {
+      return ENV_DISMISS_PREFIX + encodeURIComponent(String(sessionId));
+    }
+
+    function envDismissedInThisSession(sessionId) {
+      if (!sessionId) return false;
+      if (envMemoryDismissed.has(sessionId)) return true;
+      try {
+        return window.sessionStorage.getItem(envDismissKey(sessionId)) === '1';
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function envRememberDismissed(sessionId) {
+      if (!sessionId) return;
+      envMemoryDismissed.add(sessionId);
+      try {
+        window.sessionStorage.setItem(envDismissKey(sessionId), '1');
+      } catch (e) {
+        // In-memory fallback keeps the control usable if storage is denied.
+      }
+    }
+
+    function envErrorMessage(error) {
+      if (error && (error.code === 'ENV_TIMEOUT' || error.name === 'AbortError')) return 'TIMEOUT';
+      const message = error && error.message ? String(error.message) : String(error || 'UNKNOWN');
+      return message.replace(/\s+/g, ' ').slice(0, 120);
+    }
+
+    async function fetchEnvStatus(fresh) {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      let timer = null;
+      if (controller) {
+        timer = setTimeout(() => {
+          try { controller.abort(); } catch (e) { /* ignore */ }
+        }, 5000);
+      }
+      try {
+        const url = ENV_API + (fresh ? '?fresh=1' : '');
+        const res = await fetch(url, {
+          cache: 'no-store',
+          method: 'GET',
+          headers: { accept: 'application/json' },
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+        if (!res || !res.ok) {
+          let code = '';
+          try {
+            const body = res && typeof res.json === 'function' ? await res.json() : null;
+            if (body && typeof body.error === 'string') code = body.error.slice(0, 60);
+          } catch (e) {
+            code = '';
+          }
+          throw new Error('HTTP ' + (res ? res.status : 0) + (code ? ' ' + code : ''));
+        }
+        const json = await res.json();
+        if (!json || json.ok !== true || json.schemaVersion !== 1 || !Array.isArray(json.dependencies)) {
+          throw new Error('INVALID_STATUS');
+        }
+        return json;
+      } catch (error) {
+        if (error && (error.name === 'AbortError' || (controller && controller.signal && controller.signal.aborted))) {
+          const timeout = new Error('TIMEOUT');
+          timeout.code = 'ENV_TIMEOUT';
+          throw timeout;
+        }
+        throw error;
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
+    }
+
+    function envDependency(deps, id) {
+      if (!Array.isArray(deps)) return null;
+      for (const dep of deps) {
+        if (dep && dep.id === id) return dep;
+      }
+      return null;
+    }
+
+    /**
+     * Relevant warnings only. The game coordinator warns only for tools that
+     * appear to be installed/configured yet are not ready (so a fresh profile
+     * without engines is not nagged); a concrete engine role warns for its
+     * own missing dependency. Unity is never warned about when not installed.
+     */
+    function selectEnvWarnings(preset, deps) {
+      if (!Array.isArray(deps)) return [];
+      const ids = typeof preset === 'string' && Object.prototype.hasOwnProperty.call(ENV_ROLE_RELEVANCE, preset)
+        ? ENV_ROLE_RELEVANCE[preset]
+        : null;
+      if (ids) {
+        const out = [];
+        for (const id of ids) {
+          const dep = envDependency(deps, id);
+          if (!dep || dep.status === 'available') continue;
+          if (id === 'unity' && dep.installed !== true) continue;
+          out.push(dep);
+        }
+        return out;
+      }
+      return deps.filter((dep) => dep
+        && dep.status !== 'available'
+        && dep.installed === true
+        && !(dep.id === 'unity' && dep.status === 'not-installed'));
+    }
+
+    function envIssueText(dep, t) {
+      if (!dep) return t.issue_generic;
+      const status = dep.status;
+      const reason = dep.reason || '';
+      if (dep.id === 'godot') {
+        if (status === 'not-installed') return t.issue_godot_not_installed;
+        if (reason === 'mcp-not-installed') return t.issue_godot_mcp_missing;
+        if (reason === 'mcp-connecting') return t.issue_godot_connecting;
+        if (status === 'unknown') return t.issue_godot_unknown;
+        return t.issue_godot_disconnected;
+      }
+      if (dep.id === 'blender') {
+        if (status === 'not-installed') return t.issue_blender_not_installed;
+        if (reason === 'mcp-not-installed') return t.issue_blender_bridge_missing;
+        if (reason === 'bridge-not-listening') return t.issue_blender_disconnected;
+        if (status === 'unknown') return t.issue_blender_unknown;
+        if (reason === 'mcp-not-ready' || reason === 'mcp-tools-missing') return t.issue_blender_not_registered;
+        return t.issue_blender_disconnected;
+      }
+      if (dep.id === 'unreal') {
+        if (status === 'unknown') return t.issue_unreal_unknown;
+        if (reason === 'endpoint-timeout') return t.issue_unreal_timeout;
+        return t.issue_unreal_disconnected;
+      }
+      if (dep.id === 'unity') {
+        if (status === 'not-installed') return t.issue_unity_not_installed;
+        if (reason === 'mcp-not-installed') return t.issue_unity_mcp_missing;
+        if (status === 'unknown') return t.issue_unity_unknown;
+        return t.issue_unity_disconnected;
+      }
+      return t.issue_generic;
+    }
+
+    function envFallbackGuidance(dep, lang) {
+      const t = envText(lang);
+      if (!dep || dep.status === 'available') return t.manual_ready;
+      const reason = dep.reason || '';
+      if (dep.id === 'godot') return dep.status === 'unknown' ? t.manual_godot_unknown : t.manual_godot_missing;
+      if (dep.id === 'blender') {
+        if (dep.status === 'not-installed') return t.manual_blender_install;
+        if (dep.status === 'unknown') return t.manual_blender_unknown;
+        if (reason === 'mcp-not-installed' || reason === 'mcp-not-ready') return t.manual_blender_bridge;
+        return t.manual_blender_editor;
+      }
+      if (dep.id === 'unreal') return dep.status === 'unknown' ? t.manual_unreal_unknown : t.manual_unreal_missing;
+      if (dep.id === 'unity') return dep.installed === true && dep.status === 'disconnected' ? t.manual_unity_offline : t.manual_unity_install;
+      return t.manual_ready;
+    }
+
+    function envFacts(dep, t) {
+      if (!dep) return [];
+      const facts = [];
+      if (dep.id === 'godot') {
+        facts.push(dep.engineFound ? t.fact_engineFound : t.fact_engineMissing);
+        facts.push(dep.toolsPresent ? t.fact_toolsOn : dep.toolsKnown === false ? t.fact_toolsUnknown : t.fact_toolsOff);
+      } else if (dep.id === 'blender') {
+        facts.push(dep.engineFound ? t.fact_engineFound : t.fact_engineMissing);
+        facts.push(dep.bridgeInstalled ? t.fact_bridgeInstalled : t.fact_bridgeMissing);
+        if (dep.bridgeInstalled || dep.toolsPresent) {
+          facts.push(dep.bridgeProbe === 'reachable'
+            ? t.fact_bridgeReachable
+            : dep.bridgeProbe === 'unreachable' ? t.fact_bridgeUnreachable : t.fact_bridgeUnknown);
+        }
+      } else if (dep.id === 'unreal') {
+        facts.push(t.fact_experimental);
+        facts.push(dep.endpointProbe === 'reachable' ? t.fact_endpointOn : t.fact_endpointOff);
+      } else if (dep.id === 'unity') {
+        facts.push(dep.engineFound ? t.fact_engineFound : t.fact_engineMissing);
+        if (dep.status !== 'available') facts.push(t.fact_unityOffline);
+        else facts.push(t.fact_toolsOn);
+      }
+      return facts;
+    }
+
+    const ENV_STYLE = [
+      '.dsh-em-wrap{box-sizing:border-box;width:100%;max-width:var(--dsh-chat-content-width,760px);margin:0 auto;padding:0 16px 4px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}',
+      '.dsh-em-miniWrap{display:flex;justify-content:flex-end;padding-top:1px;padding-bottom:0}',
+      '.dsh-em-strip{display:flex;align-items:center;flex-wrap:wrap;gap:1px 8px;min-height:20px}',
+      '.dsh-em-dot{display:inline-block;width:6px;height:6px;border-radius:50%;flex:none;background:var(--dsw-alias-state-warning-primary,#d9a441);opacity:.85}',
+      '.dsh-em-text{min-width:0;overflow-wrap:anywhere}',
+      '.dsh-em-link{appearance:none;border:0;background:transparent;padding:1px 0;margin:0;color:inherit;font:inherit;line-height:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:rgba(128,128,128,.45);text-underline-offset:2px}',
+      '.dsh-em-link:hover:not(:disabled){color:var(--dsw-alias-label-primary)}',
+      '.dsh-em-link:disabled{opacity:.55;cursor:default}',
+      '.dsh-em-link[data-kind="primary"]{color:var(--dsw-alias-state-business-primary,var(--dsw-alias-label-primary))}',
+      '.dsh-em-link:focus-visible,.dsh-em-mini:focus-visible{outline:1px solid var(--dsw-alias-state-business-primary,currentColor);outline-offset:2px;border-radius:3px}',
+      '.dsh-em-mini{appearance:none;border:0;background:transparent;padding:1px 2px;margin:0;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));font:inherit;font-size:11px;line-height:16px;opacity:.72;cursor:pointer}',
+      '.dsh-em-mini:hover{opacity:1;color:var(--dsw-alias-label-secondary)}',
+      '.dsh-em-panel{margin:4px 0 2px;padding:10px 12px 9px;border:0.5px solid var(--dsw-alias-settings-card-stroke,rgba(128,128,128,.32));border-radius:var(--dsw-radius-lg,10px);background:var(--dsw-alias-settings-card-fill,rgba(128,128,128,.06));color:var(--dsw-alias-label-primary);box-shadow:none}',
+      '.dsh-em-panelHead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}',
+      '.dsh-em-titleBox{min-width:180px;flex:1 1 260px}',
+      '.dsh-em-title{display:block;font-size:12px;line-height:18px;font-weight:600}',
+      '.dsh-em-sub{display:block;margin-top:1px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary)}',
+      '.dsh-em-topActions{display:flex;align-items:center;gap:10px;flex:none;padding-top:1px}',
+      '.dsh-em-notice{margin:6px 0 0;padding:5px 8px;border-radius:var(--dsw-radius-sm,6px);background:rgba(128,128,128,.08);font-size:11px;line-height:16px;overflow-wrap:anywhere}',
+      '.dsh-em-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}',
+      '@media(max-width:620px){.dsh-em-grid{grid-template-columns:1fr}}',
+      '.dsh-em-card{min-width:0;padding:8px 10px;border:0.5px solid var(--dsw-alias-settings-card-stroke,rgba(128,128,128,.28));border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-2,transparent)}',
+      '.dsh-em-cardHead{display:flex;align-items:center;justify-content:space-between;gap:8px}',
+      '.dsh-em-cardName{font-size:12px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-primary)}',
+      '.dsh-em-badge{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);white-space:nowrap}',
+      '.dsh-em-badge[data-status="available"]{color:var(--dsw-alias-state-success-primary,#4f9f78)}',
+      '.dsh-em-badge[data-status="disconnected"],.dsh-em-badge[data-status="unknown"]{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-secondary))}',
+      '.dsh-em-facts{margin-top:4px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary)}',
+      '.dsh-em-fact{display:block}',
+      '.dsh-em-guide{margin-top:5px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}',
+      '.dsh-em-install{margin-top:4px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary)}',
+      '.dsh-em-foot{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;margin-top:8px}',
+      '.dsh-em-note{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);flex:1 1 260px;min-width:0}',
+      '.dsh-em-footActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11px;line-height:16px}',
+      '.dsh-em-muted{color:var(--dsw-alias-label-secondary)}',
+      '@media(prefers-reduced-motion:no-preference){.dsh-em-link,.dsh-em-mini{transition:color .12s ease,opacity .12s ease}}',
+    ].join('');
+
+    function EnvDoctorCard({ dep, lang, t }) {
+      const status = dep.status || 'unknown';
+      const statusLabel = t['status_' + String(status).replace(/-/g, '_')] || t.status_unknown;
+      const facts = envFacts(dep, t);
+      const guidance = dep.guidance && typeof dep.guidance[lang] === 'string' && dep.guidance[lang]
+        ? dep.guidance[lang]
+        : envFallbackGuidance(dep, lang);
+      return h(
+        'div',
+        { className: 'dsh-em-card', 'data-env-dep': dep.id, 'data-env-status': status },
+        h(
+          'div',
+          { className: 'dsh-em-cardHead' },
+          h('span', { className: 'dsh-em-cardName' }, t['dep_' + dep.id] || dep.name || dep.id),
+          h('span', { className: 'dsh-em-badge', 'data-status': status }, statusLabel),
+        ),
+        h('div', { className: 'dsh-em-facts' }, ...facts.map((fact, index) => h('span', { key: index, className: 'dsh-em-fact' }, fact))),
+        h('div', { className: 'dsh-em-guide' }, guidance),
+        h('div', { className: 'dsh-em-install' }, t.autoInstall),
+      );
+    }
+
+    function EnvDoctorInner(props) {
+      const { sessionId, active, preset, lang, t } = props;
+      const [dismissed, setDismissed] = React.useState(() => envDismissedInThisSession(sessionId));
+      const [open, setOpen] = React.useState(false);
+      const [data, setData] = React.useState(null);
+      const [error, setError] = React.useState('');
+      const [loading, setLoading] = React.useState(false);
+      const requestSeq = React.useRef(0);
+
+      const runCheck = React.useCallback(async (fresh) => {
+        if (!active || !sessionId) return;
+        const seq = ++requestSeq.current;
+        setLoading(true);
+        setError('');
+        try {
+          const result = await fetchEnvStatus(fresh === true);
+          if (seq !== requestSeq.current) return;
+          setData(result);
+        } catch (err) {
+          if (seq !== requestSeq.current) return;
+          setError(envErrorMessage(err));
+        } finally {
+          if (seq === requestSeq.current) setLoading(false);
+        }
+      }, [active, sessionId]);
 
       React.useEffect(() => {
-        refresh();
-        const id = setInterval(refresh, 5000);
-        return () => clearInterval(id);
-      }, [refresh]);
+        if (!active) return undefined;
+        runCheck(false);
+        return () => {
+          requestSeq.current += 1;
+        };
+      }, [active, runCheck]);
 
-      const ready = Boolean(state && state.ready);
-      const preset = state && state.preset;
-      const servers = (state && state.servers) || [];
+      if (!active) return null;
 
-      const send = async (server, next) => {
-        if (busy) return;
-        setBusy(server.id);
-        setNote('');
-        try {
-          const r = await postJson('/dsh-mcp-gate/set', { sessionId, server: server.id, mode: next });
-          setState(r);
-          const mine = (r.servers || []).find((item) => item.id === server.id);
-          const shown = mine ? mine.desired : false;
-          setNote(server.label + '：' + (shown ? '本会话显示' : '本会话隐藏'));
-          setTimeout(() => setNote(''), 4000);
-          setTimeout(refresh, 800);
-        } catch (e) {
-          setNote('切换失败：' + ((e && e.message) || String(e)));
-          setTimeout(() => setNote(''), 6000);
-        } finally {
-          setBusy('');
-        }
+      const deps = data && Array.isArray(data.dependencies) ? data.dependencies : [];
+      const missing = data ? selectEnvWarnings(preset, deps) : [];
+      const missingText = missing.map((dep) => envIssueText(dep, t)).join(lang === 'zh' ? '、' : ', ');
+      const dismiss = () => {
+        envRememberDismissed(sessionId);
+        setDismissed(true);
+        setOpen(false);
       };
+      const style = h('style', null, ENV_STYLE);
 
-      if (!servers.length) {
+      if (open) {
         return h(
           'div',
-          { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
-          h('span', { style: { fontSize: 12, opacity: 0.7 } }, 'MCP 工具开关未就绪'),
+          { className: 'dsh-em-wrap', 'data-dsh-env-doctor': 'panel', 'data-env-panel': 'open' },
+          style,
+          h(
+            'div',
+            { className: 'dsh-em-panel', role: 'region', 'aria-label': t.title },
+            h(
+              'div',
+              { className: 'dsh-em-panelHead' },
+              h(
+                'div',
+                { className: 'dsh-em-titleBox' },
+                h('span', { className: 'dsh-em-title' }, t.title),
+                h('span', { className: 'dsh-em-sub' }, t.subtitle),
+              ),
+              h(
+                'div',
+                { className: 'dsh-em-topActions' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-em-link',
+                    'data-kind': 'primary',
+                    'data-env-action': 'recheck',
+                    disabled: loading,
+                    onClick: () => runCheck(true),
+                  },
+                  loading ? t.checking : t.recheck,
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-em-link',
+                    'data-env-action': 'collapse',
+                    onClick: () => setOpen(false),
+                  },
+                  t.collapse,
+                ),
+              ),
+            ),
+            error
+              ? h(
+                'div',
+                { className: 'dsh-em-notice', role: 'alert', 'data-env-error': 'true' },
+                (data ? t.stale : t.panelError) + ' ' + error,
+              )
+              : null,
+            loading && data
+              ? h('div', { className: 'dsh-em-notice', role: 'status', 'data-env-loading': 'true' }, t.refreshing)
+              : null,
+            deps.length
+              ? h('div', { className: 'dsh-em-grid' }, ...deps.map((dep) => h(EnvDoctorCard, { key: dep.id, dep, lang, t })))
+              : h('div', { className: 'dsh-em-notice' }, t.noData),
+            h(
+              'div',
+              { className: 'dsh-em-foot' },
+              h('span', { className: 'dsh-em-note' }, t.securityNote),
+              h(
+                'div',
+                { className: 'dsh-em-footActions' },
+                dismissed
+                  ? h('span', { className: 'dsh-em-muted', 'data-env-dismissed': 'true' }, t.dismissed)
+                  : h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dsh-em-link',
+                      'data-env-action': 'proceed',
+                      title: t.proceedTitle,
+                      onClick: dismiss,
+                    },
+                    t.proceedLong,
+                  ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      if (!data && !error) return null;
+
+      if (!dismissed && error && !data) {
+        return h(
+          'div',
+          { className: 'dsh-em-wrap', 'data-dsh-env-doctor': 'error', 'data-env-error': 'true' },
+          style,
+          h(
+            'div',
+            { className: 'dsh-em-strip', role: 'status' },
+            h('span', { className: 'dsh-em-dot', 'aria-hidden': 'true' }),
+            h('span', { className: 'dsh-em-text' }, t.errorPrefix + error),
+            h(
+              'button',
+              { type: 'button', className: 'dsh-em-link', 'data-env-action': 'retry', disabled: loading, onClick: () => runCheck(true) },
+              loading ? t.checking : t.retry,
+            ),
+            h(
+              'button',
+              { type: 'button', className: 'dsh-em-link', 'data-env-action': 'proceed', title: t.proceedTitle, onClick: dismiss },
+              t.proceed,
+            ),
+          ),
+        );
+      }
+
+      if (!dismissed && missing.length > 0) {
+        return h(
+          'div',
+          { className: 'dsh-em-wrap', 'data-dsh-env-doctor': 'warning' },
+          style,
+          h(
+            'div',
+            { className: 'dsh-em-strip', role: 'status' },
+            h('span', { className: 'dsh-em-dot', 'aria-hidden': 'true' }),
+            h('span', { className: 'dsh-em-text' }, t.warnPrefix + missingText),
+            h(
+              'button',
+              { type: 'button', className: 'dsh-em-link', 'data-kind': 'primary', 'data-env-action': 'view', onClick: () => setOpen(true) },
+              t.view,
+            ),
+            h(
+              'button',
+              { type: 'button', className: 'dsh-em-link', 'data-env-action': 'proceed', title: t.proceedTitle, onClick: dismiss },
+              t.proceed,
+            ),
+          ),
         );
       }
 
       return h(
         'div',
-        { style: { display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-        servers.map((server) => {
-          const mode = server.mode || 'auto';
-          const enabled = Boolean(server.enabled);
-          const isBusy = busy === server.id;
-          const text = enabled ? '开' : '关';
-          const title =
-            server.label +
-            ' 占用 ' +
-            (server.hint || '不少 token') +
-            '。隐藏只影响本会话，不重启任何东西。当前预设：' +
-            (preset || '未知') +
-            '\n左键：' +
-            (enabled ? '隐藏' : '显示') +
-            '（手动）' +
-            '\n右键：回到跟随预设的自动模式';
-          return h(
-            'button',
-            {
-              key: server.id,
-              type: 'button',
-              onClick: () => send(server, enabled ? 'off' : 'on'),
-              onContextMenu: (event) => {
-                if (event && typeof event.preventDefault === 'function') event.preventDefault();
-                send(server, 'auto');
-              },
-              disabled: isBusy || !ready,
-              title,
-              style: Object.assign({}, baseBtn, {
-                opacity: isBusy || !ready ? 0.55 : 1,
-                borderColor: enabled ? 'rgba(240,170,60,0.55)' : 'rgba(128,128,128,0.35)',
-                color: mode === 'auto' ? 'inherit' : 'rgba(240,170,60,0.95)',
-                padding: '0 7px',
-                gap: 5,
-              }),
-            },
-            h(
-              'span',
-              { style: { display: 'inline-flex', alignItems: 'center', opacity: enabled ? 1 : 0.4 } },
-              GATE_ICONS[server.id] || '🧰',
-            ),
-            h('span', { style: { fontSize: 12, opacity: 0.9 } }, text),
-          );
-        }),
-        note ? h('span', { style: { fontSize: 12, opacity: 0.75, whiteSpace: 'nowrap' } }, note) : null,
-      );
-    }
-
-    /**
-     * 桌面通知开关。
-     *
-     * 图标 + 开/关：左键开关，右键发一条测试通知（三档声音轮着来，方便对比）。
-     * DSH 窗口在前台时不会打扰（由 helpers/notify-toast.ps1 判定）。
-     */
-    function NotifySwitch() {
-      const [state, setState] = React.useState(null);
-      const [busy, setBusy] = React.useState(false);
-      const [note, setNote] = React.useState('');
-
-      const refresh = React.useCallback(async () => {
-        try {
-          setState(await getJson('/dsh-notify/state'));
-        } catch (e) {
-          setState(null);
-        }
-      }, []);
-
-      React.useEffect(() => {
-        refresh();
-        const id = setInterval(refresh, 10000);
-        return () => clearInterval(id);
-      }, [refresh]);
-
-      const ready = Boolean(state && state.ready);
-      const enabled = Boolean(state && state.enabled);
-
-      const toggle = async () => {
-        if (busy || !ready) return;
-        setBusy(true);
-        setNote('');
-        try {
-          const r = await postJson('/dsh-notify/set', { enabled: !enabled });
-          setState(r);
-          setNote(!r.enabled ? '通知已关' : '通知已开');
-          setTimeout(() => setNote(''), 3000);
-        } catch (e) {
-          setNote('切换失败：' + ((e && e.message) || String(e)));
-          setTimeout(() => setNote(''), 6000);
-        } finally {
-          setBusy(false);
-        }
-      };
-
-      const test = async () => {
-        if (busy || !ready) return;
-        setBusy(true);
-        try {
-          const r = await postJson('/dsh-notify/test', {});
-          setNote(r && r.suppressed ? 'DSH 在前台，已跳过' : '已依次播放三档：回复 → 待办 → 出错');
-          setTimeout(() => setNote(''), 4000);
-        } catch (e) {
-          setNote('测试失败：' + ((e && e.message) || String(e)));
-          setTimeout(() => setNote(''), 6000);
-        } finally {
-          setBusy(false);
-        }
-      };
-
-      return h(
-        'div',
-        { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+        { className: 'dsh-em-wrap dsh-em-miniWrap', 'data-dsh-env-doctor': 'mini' },
+        style,
         h(
           'button',
           {
             type: 'button',
-            onClick: toggle,
-            onContextMenu: (event) => {
-              if (event && typeof event.preventDefault === 'function') event.preventDefault();
-              test();
-            },
-            disabled: busy || !ready,
-            title:
-              '桌面通知：回复完成、需要你选择/审批、出错时提醒（三档声音不同）。' +
-              '\nDSH 窗口在前台时不打扰。' +
-              '\n左键：' +
-              (enabled ? '关掉通知' : '打开通知') +
-              '\n右键：发一条测试通知（三档声音轮换）',
-            style: Object.assign({}, baseBtn, {
-              opacity: busy || !ready ? 0.55 : 1,
-              borderColor: enabled ? 'rgba(240,170,60,0.55)' : 'rgba(128,128,128,0.35)',
-              color: enabled ? 'inherit' : 'rgba(160,160,160,0.9)',
-              padding: '0 7px',
-              gap: 5,
-            }),
+            className: 'dsh-em-mini',
+            'data-env-action': 'open',
+            title: t.entryTitle,
+            'aria-label': t.entryTitle,
+            onClick: () => setOpen(true),
           },
-          h(
-            'svg',
-            {
-              width: 15,
-              height: 15,
-              viewBox: '0 0 24 24',
-              fill: 'none',
-              stroke: 'currentColor',
-              strokeWidth: 1.9,
-              strokeLinecap: 'round',
-              strokeLinejoin: 'round',
-              style: { opacity: enabled ? 1 : 0.4 },
-            },
-            React.createElement('path', { d: 'M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6' }),
-            React.createElement('path', { d: 'M10.5 19a2 2 0 0 0 3 0' }),
-            enabled ? null : React.createElement('line', { x1: 4, y1: 20, x2: 20, y2: 4 }),
-          ),
-          h('span', { style: { fontSize: 12, opacity: 0.9 } }, enabled ? '开' : '关'),
+          t.entry,
         ),
-        note ? h('span', { style: { fontSize: 12, opacity: 0.75, whiteSpace: 'nowrap' } }, note) : null,
       );
+    }
+
+    function EnvDoctorDock(props) {
+      const sessionId = (props && typeof props.sessionId === 'string' && props.sessionId)
+        || (props && props.session && (props.session.sessionId || props.session.id))
+        || '';
+      const t = envText(chooseEnvLang());
+      const lang = chooseEnvLang();
+      const hasProjection = Boolean(props && typeof props.useProjection === 'function');
+      let projectedPreset;
+      if (hasProjection) projectedPreset = props.useProjection('agentPreset');
+      let preset = typeof projectedPreset === 'string' ? projectedPreset : null;
+      let active = Boolean(sessionId) && (hasProjection ? preset !== null && ENV_GAME_PRESET.test(preset) : true);
+      const innerProps = { sessionId, active, preset, lang, t };
+      return h(EnvDoctorInner, { key: sessionId || 'no-session', ...innerProps });
     }
 
     /** 删除会话：移到隔离目录（可恢复），不做物理删除。 */
@@ -432,17 +830,13 @@ window.__ModuleLoader__.load({
           ),
         );
 
-        ctx.slots.inject('conversation.composer.dock', () =>
+        // Engine environment doctor: its own full-width entry above the composer,
+        // separate from the existing composer-dock control. It renders
+        // nothing outside game presets and never wraps or hides other slots.
+        ctx.slots.inject('conversation.input.dock', () =>
           ctx.slots.register(
-            { name: 'conversation.composer.dock', id: 'dsh-dev-modes-mcp', order: 6 },
-            McpGateSwitches,
-          ),
-        );
-
-        ctx.slots.inject('conversation.composer.dock', () =>
-          ctx.slots.register(
-            { name: 'conversation.composer.dock', id: 'dsh-dev-modes-notify', order: 7 },
-            NotifySwitch,
+            { name: 'conversation.input.dock', id: ENV_SLOT_ID, order: 20 },
+            EnvDoctorDock,
           ),
         );
 
@@ -468,6 +862,23 @@ window.__ModuleLoader__.load({
             }),
           );
         });
+      },
+      __internals: {
+        ENV_API,
+        ENV_SLOT_ID,
+        ENV_DISMISS_PREFIX,
+        ENV_TEXT,
+        EnvDoctorDock,
+        envText,
+        chooseEnvLang,
+        envDismissKey,
+        envDismissedInThisSession,
+        envRememberDismissed,
+        fetchEnvStatus,
+        selectEnvWarnings,
+        envIssueText,
+        envFacts,
+        envFallbackGuidance,
       },
     };
   },
